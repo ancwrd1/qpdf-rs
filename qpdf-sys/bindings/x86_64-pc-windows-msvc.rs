@@ -2,8 +2,8 @@
 
 pub const QPDF_MAJOR_VERSION: u32 = 12;
 pub const QPDF_MINOR_VERSION: u32 = 4;
-pub const QPDF_PATCH_VERSION: u32 = 0;
-pub const QPDF_VERSION: &[u8; 7] = b"12.4.0\0";
+pub const QPDF_PATCH_VERSION: u32 = 2;
+pub const QPDF_VERSION: &[u8; 7] = b"12.4.2\0";
 pub const _VCRT_COMPILER_PREPROCESSOR: u32 = 1;
 pub const _SAL_VERSION: u32 = 20;
 pub const __SAL_H_VERSION: u32 = 180000000;
@@ -463,35 +463,35 @@ unsafe extern "C" {
     pub fn memchr(
         _Buf: *const ::std::os::raw::c_void,
         _Val: ::std::os::raw::c_int,
-        _MaxCount: ::std::os::raw::c_ulonglong,
+        _MaxCount: u64,
     ) -> *mut ::std::os::raw::c_void;
 }
 unsafe extern "C" {
     pub fn memcmp(
         _Buf1: *const ::std::os::raw::c_void,
         _Buf2: *const ::std::os::raw::c_void,
-        _Size: ::std::os::raw::c_ulonglong,
+        _Size: u64,
     ) -> ::std::os::raw::c_int;
 }
 unsafe extern "C" {
     pub fn memcpy(
         _Dst: *mut ::std::os::raw::c_void,
         _Src: *const ::std::os::raw::c_void,
-        _Size: ::std::os::raw::c_ulonglong,
+        _Size: u64,
     ) -> *mut ::std::os::raw::c_void;
 }
 unsafe extern "C" {
     pub fn memmove(
         _Dst: *mut ::std::os::raw::c_void,
         _Src: *const ::std::os::raw::c_void,
-        _Size: ::std::os::raw::c_ulonglong,
+        _Size: u64,
     ) -> *mut ::std::os::raw::c_void;
 }
 unsafe extern "C" {
     pub fn memset(
         _Dst: *mut ::std::os::raw::c_void,
         _Val: ::std::os::raw::c_int,
-        _Size: ::std::os::raw::c_ulonglong,
+        _Size: u64,
     ) -> *mut ::std::os::raw::c_void;
 }
 unsafe extern "C" {
@@ -538,7 +538,7 @@ unsafe extern "C" {
         _Dst: *mut ::std::os::raw::c_void,
         _Src: *const ::std::os::raw::c_void,
         _Val: ::std::os::raw::c_int,
-        _Size: ::std::os::raw::c_ulonglong,
+        _Size: u64,
     ) -> *mut ::std::os::raw::c_void;
 }
 unsafe extern "C" {
@@ -592,7 +592,7 @@ unsafe extern "C" {
     pub fn wcscspn(_String: *const wchar_t, _Control: *const wchar_t) -> usize;
 }
 unsafe extern "C" {
-    pub fn wcslen(_String: *const ::std::os::raw::c_ushort) -> ::std::os::raw::c_ulonglong;
+    pub fn wcslen(_String: *const ::std::os::raw::c_ushort) -> u64;
 }
 unsafe extern "C" {
     pub fn wcsnlen(_Source: *const wchar_t, _MaxCount: usize) -> usize;
@@ -604,7 +604,7 @@ unsafe extern "C" {
     pub fn wcsncmp(
         _String1: *const ::std::os::raw::c_ushort,
         _String2: *const ::std::os::raw::c_ushort,
-        _MaxCount: ::std::os::raw::c_ulonglong,
+        _MaxCount: u64,
     ) -> ::std::os::raw::c_int;
 }
 unsafe extern "C" {
@@ -847,10 +847,7 @@ unsafe extern "C" {
     ) -> *mut ::std::os::raw::c_char;
 }
 unsafe extern "C" {
-    pub fn strcspn(
-        _Str: *const ::std::os::raw::c_char,
-        _Control: *const ::std::os::raw::c_char,
-    ) -> ::std::os::raw::c_ulonglong;
+    pub fn strcspn(_Str: *const ::std::os::raw::c_char, _Control: *const ::std::os::raw::c_char) -> u64;
 }
 unsafe extern "C" {
     pub fn _strdup(_Source: *const ::std::os::raw::c_char) -> *mut ::std::os::raw::c_char;
@@ -895,7 +892,7 @@ unsafe extern "C" {
     ) -> ::std::os::raw::c_int;
 }
 unsafe extern "C" {
-    pub fn strlen(_Str: *const ::std::os::raw::c_char) -> ::std::os::raw::c_ulonglong;
+    pub fn strlen(_Str: *const ::std::os::raw::c_char) -> u64;
 }
 unsafe extern "C" {
     pub fn _strlwr_s(_String: *mut ::std::os::raw::c_char, _Size: usize) -> errno_t;
@@ -913,14 +910,14 @@ unsafe extern "C" {
     pub fn strncat(
         _Destination: *mut ::std::os::raw::c_char,
         _Source: *const ::std::os::raw::c_char,
-        _Count: ::std::os::raw::c_ulonglong,
+        _Count: u64,
     ) -> *mut ::std::os::raw::c_char;
 }
 unsafe extern "C" {
     pub fn strncmp(
         _Str1: *const ::std::os::raw::c_char,
         _Str2: *const ::std::os::raw::c_char,
-        _MaxCount: ::std::os::raw::c_ulonglong,
+        _MaxCount: u64,
     ) -> ::std::os::raw::c_int;
 }
 unsafe extern "C" {
@@ -975,7 +972,7 @@ unsafe extern "C" {
     pub fn strncpy(
         _Destination: *mut ::std::os::raw::c_char,
         _Source: *const ::std::os::raw::c_char,
-        _Count: ::std::os::raw::c_ulonglong,
+        _Count: u64,
     ) -> *mut ::std::os::raw::c_char;
 }
 unsafe extern "C" {
@@ -1019,10 +1016,7 @@ unsafe extern "C" {
     ) -> *mut ::std::os::raw::c_char;
 }
 unsafe extern "C" {
-    pub fn strspn(
-        _Str: *const ::std::os::raw::c_char,
-        _Control: *const ::std::os::raw::c_char,
-    ) -> ::std::os::raw::c_ulonglong;
+    pub fn strspn(_Str: *const ::std::os::raw::c_char, _Control: *const ::std::os::raw::c_char) -> u64;
 }
 unsafe extern "C" {
     pub fn strtok(
@@ -1046,8 +1040,8 @@ unsafe extern "C" {
     pub fn strxfrm(
         _Destination: *mut ::std::os::raw::c_char,
         _Source: *const ::std::os::raw::c_char,
-        _MaxCount: ::std::os::raw::c_ulonglong,
-    ) -> ::std::os::raw::c_ulonglong;
+        _MaxCount: u64,
+    ) -> u64;
 }
 unsafe extern "C" {
     pub fn _strxfrm_l(
