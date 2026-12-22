@@ -65,7 +65,6 @@ pub mod vendored {
         "jutils.c",
     ];
 
-    #[cfg(feature = "vendored")]
     const QPDF_SRC: &[&str] = &[
         "AES_PDF_native.cc",
         "MD5_native.cc",
