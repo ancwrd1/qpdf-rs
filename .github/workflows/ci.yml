@@ -1,0 +1,97 @@
+name: CI
+
+on: [push, pull_request]
+
+permissions:
+  contents: read
+
+jobs:
+  linux:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+          submodules: true
+      - name: Install dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -yqq build-essential pkg-config libclang-dev libqpdf-dev
+      - name: Configure Rust compiler
+        run: |
+          rustup update
+          rustup default ${{ matrix.channel }}
+          rustup target add ${{ matrix.target }}
+          rustup component add clippy rustfmt
+      - name: Formatting
+        run: cargo fmt --check
+      - name: Clippy
+        run: cargo clippy --target ${{ matrix.target }} --workspace --tests -- -D warnings
+      - name: Clippy all features
+        run: cargo clippy --target ${{ matrix.target }} --workspace --tests --all-features -- -D warnings
+      - name: Tests with the system library
+        run: cargo test --target ${{ matrix.target }} --workspace
+      - name: Tests with the vendored library
+        run: cargo test --target ${{ matrix.target }} --workspace --all-features
+
+    strategy:
+      fail-fast: false
+      matrix:
+        channel: [stable]
+        target:
+          - x86_64-unknown-linux-gnu
+
+  windows:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+          submodules: true
+      - name: Configure Rust compiler
+        run: |
+          rustup update
+          rustup default ${{ matrix.channel }}
+          rustup target add ${{ matrix.target }}
+          rustup component add clippy
+      - name: Clippy
+        run: cargo clippy --target ${{ matrix.target }} --workspace --tests --all-features -- -D warnings
+      - name: Tests
+        run: cargo test --target ${{ matrix.target }} --workspace --all-features
+
+    strategy:
+      fail-fast: false
+      matrix:
+        channel: [stable]
+        target:
+          - x86_64-pc-windows-msvc
+          - x86_64-pc-windows-gnu
+
+  macos:
+    runs-on: macos-latest
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+          submodules: true
+      - name: Configure Rust compiler
+        run: |
+          rustup update
+          rustup default ${{ matrix.channel }}
+          rustup target add ${{ matrix.target }}
+          rustup component add clippy
+      - name: Clippy
+        run: cargo clippy --target ${{ matrix.target }} --workspace --tests --all-features -- -D warnings
+      - name: Tests
+        run: cargo test --target ${{ matrix.target }} --workspace --all-features
+
+    strategy:
+      fail-fast: false
+      matrix:
+        channel: [stable]
+        target:
+          - x86_64-apple-darwin
+          - aarch64-apple-darwin

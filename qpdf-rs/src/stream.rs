@@ -68,13 +68,16 @@ impl QPdfStream {
         QPdfStream { inner }
     }
 
-    /// Replace stream data
+    /// Replace stream data.
+    /// Panics if `filter` or `params` belong to a different `QPdf`.
     pub fn replace_data<F, P, D>(&self, data: D, filter: F, params: P)
     where
         F: AsRef<QPdfObject>,
         P: AsRef<QPdfObject>,
         D: AsRef<[u8]>,
     {
+        self.inner.owner.assert_owner(filter.as_ref());
+        self.inner.owner.assert_owner(params.as_ref());
         unsafe {
             qpdf_sys::qpdf_oh_replace_stream_data(
                 self.inner.owner.inner(),
@@ -89,6 +92,7 @@ impl QPdfStream {
 
     /// Get stream data
     pub fn get_data(&self, decode_level: StreamDecodeLevel) -> Result<QPdfStreamData> {
+        self.inner.owner.clear_error();
         unsafe {
             let mut filtered = 0;
             let mut len = 0;
@@ -173,7 +177,12 @@ impl QPdfStreamData {
 
 impl AsRef<[u8]> for QPdfStreamData {
     fn as_ref(&self) -> &[u8] {
-        unsafe { slice::from_raw_parts(self.data, self.len) }
+        // QPDF returns a null pointer for empty data
+        if self.data.is_null() {
+            &[]
+        } else {
+            unsafe { slice::from_raw_parts(self.data, self.len) }
+        }
     }
 }
 

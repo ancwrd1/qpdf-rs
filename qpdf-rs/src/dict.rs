@@ -17,6 +17,7 @@ impl QPdfDictionary {
 
     /// Get contents from the page object
     pub fn get_page_content_data(&self) -> Result<QPdfStreamData> {
+        self.inner.owner.clear_error();
         unsafe {
             let mut len = 0;
             let mut buffer = ptr::null_mut();
@@ -49,8 +50,10 @@ impl QPdfDictionary {
         }
     }
 
-    /// Set dictionary element for the specified key
+    /// Set dictionary element for the specified key.
+    /// Panics if the value belongs to a different `QPdf`.
     pub fn set<V: AsRef<QPdfObject>>(&self, key: &str, value: V) {
+        self.inner.owner.assert_owner(value.as_ref());
         unsafe {
             let key_str = CString::new(key).unwrap();
             qpdf_sys::qpdf_oh_replace_key(

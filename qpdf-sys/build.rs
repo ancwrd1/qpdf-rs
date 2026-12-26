@@ -256,11 +256,23 @@ pub mod vendored {
     }
 }
 
+fn build_shim() {
+    println!("cargo:rerun-if-changed=src/shim.cc");
+
+    cc::Build::new()
+        .cpp(true)
+        // With /EHsc the compiler assumes that extern "C" functions never throw
+        .flag_if_supported("/EHs")
+        .file("src/shim.cc")
+        .compile("qpdf_rs_shim");
+}
+
 #[cfg(feature = "vendored")]
 fn main() {
     use vendored::*;
 
     build_bindings();
+    build_shim();
     build_cc("zlib", "zlib", ZLIB_SRC);
     build_cc("jpeg", "jpeg", JPEG_SRC);
     build_qpdf();
@@ -276,6 +288,8 @@ fn main() {
         .atleast_version("10.6.3")
         .probe("libqpdf")
         .unwrap();
+
+    build_shim();
 
     let mut builder = bindgen::builder().rust_edition(bindgen::RustEdition::Edition2024);
 

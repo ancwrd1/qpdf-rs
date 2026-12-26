@@ -392,3 +392,155 @@ fn test_foreign_pages() {
     // shouldn't crash
     sink.writer().write_to_memory().unwrap();
 }
+
+/// Build a small PDF without xref table. The `prefix` is inserted right after the header.
+fn make_raw_pdf(prefix: &str) -> Vec<u8> {
+    format!(
+        "%PDF-1.7\n{prefix}\
+        1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n\
+        2 0 obj\n<< /Type /Pages /Kids [3 0 R] /Count 1 >>\nendobj\n\
+        3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 9 9] /Contents 4 0 R >>\nendobj\n\
+        4 0 obj\n<< /Length 0 >>\nstream\n\nendstream\nendobj\n\
+        trailer\n<< /Root 1 0 R /Size 5 >>\n"
+    )
+    .into_bytes()
+}
+
+#[test]
+fn test_empty_stream_data() {
+    let qpdf = QPdf::read_from_memory(make_raw_pdf("")).unwrap();
+
+    let stream: QPdfStream = qpdf.get_object_by_id(4, 0).unwrap().into();
+    let data = stream.get_data(StreamDecodeLevel::None).unwrap();
+    assert!(data.is_empty());
+    assert_eq!(data.as_ref(), b"");
+
+    let data = qpdf.get_page(0).unwrap().get_page_content_data().unwrap();
+    assert_eq!(&*data, b"");
+}
+
+#[test]
+fn test_is_linearized_malformed() {
+    // C++ exceptions thrown by QPDF must not abort the process
+    for prefix in [
+        "99999999999 0 obj\nnull\nendobj\n",
+        "9 0 obj\n<< /Linearized 99999999999 >>\nendobj\n",
+    ] {
+        // older QPDF versions refuse to load such files
+        if let Ok(qpdf) = QPdf::read_from_memory(make_raw_pdf(prefix)) {
+            assert!(!qpdf.is_linearized());
+        }
+    }
+}
+
+#[test]
+fn test_extension_level_without_root() {
+    let qpdf = QPdf::empty();
+    qpdf.get_trailer().unwrap().remove("/Root");
+    assert_eq!(qpdf.get_pdf_extension_level(), 0);
+}
+
+#[test]
+fn test_extension_level() {
+    let qpdf = QPdf::empty();
+    let extensions = qpdf
+        .parse_object("<< /ADBE << /BaseVersion /1.7 /ExtensionLevel 8 >> >>")
+        .unwrap();
+    qpdf.get_root().unwrap().set("/Extensions", extensions);
+    assert_eq!(qpdf.get_pdf_extension_level(), 8);
+}
+
+#[test]
+fn test_foreign_handles_rejected() {
+    use std::panic::{AssertUnwindSafe, catch_unwind};
+
+    let qpdf = load_pdf();
+    let other = load_pdf();
+    let foreign = other.new_string("foreign");
+
+    // object handles of different PDFs may have the same numeric value
+    assert_ne!(QPdf::empty().new_null(), QPdf::empty().new_null());
+
+    let mut array = qpdf.new_array();
+    array.push(qpdf.new_null());
+    let dict = qpdf.new_dictionary();
+    let stream = qpdf.new_stream(b"data");
+
+    assert!(catch_unwind(AssertUnwindSafe(|| array.push(&foreign))).is_err());
+    assert!(catch_unwind(AssertUnwindSafe(|| array.set(0, &foreign))).is_err());
+    assert!(catch_unwind(AssertUnwindSafe(|| array.insert(0, &foreign))).is_err());
+    assert!(catch_unwind(AssertUnwindSafe(|| dict.set("/Key", &foreign))).is_err());
+    assert!(catch_unwind(AssertUnwindSafe(|| stream.replace_data(b"", &foreign, qpdf.new_null()))).is_err());
+    assert!(catch_unwind(AssertUnwindSafe(|| stream.replace_data(b"", qpdf.new_null(), &foreign))).is_err());
+    assert_eq!(array.to_string(), "[ null ]");
+
+    let is_invalid = |result: qpdf::Result<()>| result.unwrap_err().error_code() == QPdfErrorCode::InvalidParameter;
+    let page = qpdf.get_page(0).unwrap();
+    let foreign_page = other.get_page(0).unwrap();
+    assert!(is_invalid(qpdf.replace_object(1, 0, &foreign)));
+    assert!(is_invalid(qpdf.remove_page(&foreign_page)));
+    assert!(is_invalid(qpdf.add_page_at(&page, true, &foreign_page)));
+
+    // a new page is allowed to be foreign
+    qpdf.add_page_at(&foreign_page, true, &page).unwrap();
+    assert_eq!(qpdf.get_num_pages().unwrap(), 3);
+}
+
+#[test]
+fn test_password_with_nul() {
+    // must not be treated as a missing password, test.pdf is not encrypted
+    let result = QPdf::read_encrypted("tests/data/test.pdf", "a\0b");
+    assert_eq!(result.unwrap_err().error_code(), QPdfErrorCode::InvalidParameter);
+
+    let data = std::fs::read("tests/data/test.pdf").unwrap();
+    let result = QPdf::read_from_memory_encrypted(data, "a\0b");
+    assert_eq!(result.unwrap_err().error_code(), QPdfErrorCode::InvalidParameter);
+}
+
+// other systems may not support arbitrary bytes in the file names
+#[cfg(target_os = "linux")]
+#[test]
+fn test_non_utf8_path() {
+    use std::{ffi::OsStr, os::unix::ffi::OsStrExt};
+
+    let dir = std::env::temp_dir().join(format!("qpdf-rs-test-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = dir.join(OsStr::from_bytes(b"\xff.pdf"));
+
+    let written = load_pdf().writer().write(&path);
+    let names = std::fs::read_dir(&dir)
+        .unwrap()
+        .map(|e| e.unwrap().file_name())
+        .collect::<Vec<_>>();
+    let read = QPdf::read(&path);
+    std::fs::remove_dir_all(&dir).unwrap();
+
+    written.unwrap();
+    assert_eq!(names, [path.file_name().unwrap()]);
+    assert_eq!(read.unwrap().get_num_pages().unwrap(), 2);
+}
+
+#[test]
+fn test_no_late_errors() {
+    let qpdf = load_pdf();
+    let fail = || qpdf.new_array().set(5, qpdf.new_null());
+
+    fail();
+    assert_eq!(qpdf.get_num_pages().unwrap(), 2);
+    fail();
+    assert!(qpdf.get_page(0).is_some());
+    fail();
+    assert!(qpdf.get_root().is_some());
+    fail();
+    assert!(qpdf.get_trailer().is_some());
+    fail();
+    assert!(qpdf.get_object_by_id(1, 0).is_some());
+    fail();
+    qpdf.parse_object("null").unwrap();
+    fail();
+    qpdf.new_stream(b"data").get_data(StreamDecodeLevel::None).unwrap();
+    fail();
+    qpdf.get_page(0).unwrap().get_page_content_data().unwrap();
+    fail();
+    qpdf.writer().write_to_memory().unwrap();
+}

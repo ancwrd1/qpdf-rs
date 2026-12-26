@@ -41,8 +41,10 @@ impl QPdfArray {
         }
     }
 
-    /// Set array item
+    /// Set array item. An index out of bounds is ignored.
+    /// Panics if the item belongs to a different `QPdf`.
     pub fn set<I: AsRef<QPdfObject>>(&mut self, index: usize, item: I) {
+        self.inner.owner.assert_owner(item.as_ref());
         unsafe {
             qpdf_sys::qpdf_oh_set_array_item(
                 self.inner.owner.inner(),
@@ -53,15 +55,19 @@ impl QPdfArray {
         }
     }
 
-    /// Append an item to the array
+    /// Append an item to the array.
+    /// Panics if the item belongs to a different `QPdf`.
     pub fn push<I: AsRef<QPdfObject>>(&self, item: I) {
+        self.inner.owner.assert_owner(item.as_ref());
         unsafe {
             qpdf_sys::qpdf_oh_append_item(self.inner.owner.inner(), self.inner.inner, item.as_ref().inner);
         }
     }
 
-    /// Insert an item into array
+    /// Insert an item into array. An index out of bounds is ignored.
+    /// Panics if the item belongs to a different `QPdf`.
     pub fn insert<I: AsRef<QPdfObject>>(&mut self, index: usize, item: I) {
+        self.inner.owner.assert_owner(item.as_ref());
         unsafe {
             qpdf_sys::qpdf_oh_insert_item(
                 self.inner.owner.inner(),
@@ -72,7 +78,7 @@ impl QPdfArray {
         }
     }
 
-    /// Remove array item
+    /// Remove array item. An index out of bounds is ignored.
     pub fn remove(&mut self, index: usize) {
         unsafe {
             qpdf_sys::qpdf_oh_erase_item(self.inner.owner.inner(), self.inner.inner, index as _);

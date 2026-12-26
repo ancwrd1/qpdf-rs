@@ -178,7 +178,7 @@ dependencies = [
 
 [[package]]
 name = "qpdf"
-version = "0.3.9"
+version = "0.4.0"
 dependencies = [
  "libc",
  "qpdf-sys",
@@ -186,7 +186,7 @@ dependencies = [
 
 [[package]]
 name = "qpdf-sys"
-version = "0.3.9"
+version = "0.4.0"
 dependencies = [
  "bindgen",
  "cc",

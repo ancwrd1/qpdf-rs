@@ -18,12 +18,12 @@ exclude = [
 ]
 
 [build-dependencies]
-cc = { version = "1", features = ["parallel"], optional = true }
+cc = { version = "1", features = ["parallel"] }
 bindgen = "0.73"
 pkg-config = "0.3"
 
 [features]
-vendored = ["dep:cc"]
+vendored = []
 
 [package.metadata.docs.rs]
 features = ["vendored"]

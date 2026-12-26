@@ -58,6 +58,14 @@ impl fmt::Display for QPdfError {
 impl std::error::Error for QPdfError {}
 
 impl QPdfError {
+    pub(crate) fn invalid_parameter(description: &str) -> Self {
+        QPdfError {
+            error_code: QPdfErrorCode::InvalidParameter,
+            description: Some(description.to_owned()),
+            position: None,
+        }
+    }
+
     pub fn error_code(&self) -> QPdfErrorCode {
         self.error_code
     }
@@ -73,10 +81,6 @@ impl QPdfError {
 
 impl From<NulError> for QPdfError {
     fn from(_: NulError) -> Self {
-        QPdfError {
-            error_code: QPdfErrorCode::InvalidParameter,
-            description: Some("Unexpected null code in the string parameter".to_owned()),
-            position: None,
-        }
+        QPdfError::invalid_parameter("Unexpected null code in the string parameter")
     }
 }

@@ -38,6 +38,8 @@ struct Handle {
 impl Drop for Handle {
     fn drop(&mut self) {
         unsafe {
+            // QPDF prints a warning to stderr if there is a pending error
+            qpdf_sys::qpdf_get_error(self.handle);
             qpdf_sys::qpdf_cleanup(&mut self.handle);
         }
     }
@@ -70,15 +72,56 @@ impl fmt::Debug for QPdf {
     }
 }
 
+/// Convert path to the file name expected by QPDF: raw bytes on Unix, UTF-8 on other systems
+pub(crate) fn path_to_cstring(path: &Path) -> Result<CString> {
+    #[cfg(unix)]
+    let bytes = std::os::unix::ffi::OsStrExt::as_bytes(path.as_os_str());
+
+    #[cfg(not(unix))]
+    let bytes = path
+        .to_str()
+        .ok_or_else(|| QPdfError::invalid_parameter("File path is not a valid Unicode string"))?;
+
+    Ok(CString::new(bytes)?)
+}
+
 impl QPdf {
     pub(crate) fn inner(&self) -> qpdf_sys::qpdf_data {
         self.inner.handle
+    }
+
+    /// Object handles are only meaningful for the `QPdf` which created them
+    fn owns(self: &QPdf, object: &QPdfObject) -> bool {
+        object.owner == *self
+    }
+
+    fn check_owner(self: &QPdf, object: &QPdfObject) -> Result<()> {
+        if self.owns(object) {
+            Ok(())
+        } else {
+            Err(QPdfError::invalid_parameter("Object belongs to a different QPdf"))
+        }
+    }
+
+    pub(crate) fn assert_owner(self: &QPdf, object: &QPdfObject) {
+        assert!(
+            self.owns(object),
+            "object belongs to a different QPdf, use QPdf::copy_from_foreign to copy it"
+        );
+    }
+
+    /// Discard a pending error left by one of the calls which do not report errors
+    pub(crate) fn clear_error(self: &QPdf) {
+        unsafe {
+            qpdf_sys::qpdf_get_error(self.inner());
+        }
     }
 
     fn wrap_ffi_call<F, R>(self: &QPdf, f: F) -> Result<()>
     where
         F: FnOnce() -> R,
     {
+        self.clear_error();
         f();
         self.last_error_or_then(|| ())
     }
@@ -153,8 +196,8 @@ impl QPdf {
     }
 
     fn do_read_file(self: &QPdf, path: &Path, password: Option<&str>) -> Result<()> {
-        let filename = CString::new(path.to_string_lossy().as_ref())?;
-        let password = password.and_then(|p| CString::new(p).ok());
+        let filename = path_to_cstring(path)?;
+        let password = password.map(CString::new).transpose()?;
 
         let raw_password = password.as_ref().map(|p| p.as_ptr()).unwrap_or_else(ptr::null);
 
@@ -162,7 +205,7 @@ impl QPdf {
     }
 
     fn do_read_from_memory(self: &QPdf, password: Option<&str>) -> Result<()> {
-        let password = password.and_then(|p| CString::new(p).ok());
+        let password = password.map(CString::new).transpose()?;
 
         let raw_password = password.as_ref().map(|p| p.as_ptr()).unwrap_or_else(ptr::null);
 
@@ -239,12 +282,12 @@ impl QPdf {
 
     /// Get PDF extension level
     pub fn get_pdf_extension_level(self: &QPdf) -> u32 {
-        unsafe { qpdf_sys::qpdf_get_pdf_extension_level(self.inner()) as _ }
+        unsafe { qpdf_sys::qpdf_rs_get_pdf_extension_level(self.inner()) as _ }
     }
 
     /// Return true if PDF is linearized
     pub fn is_linearized(self: &QPdf) -> bool {
-        unsafe { qpdf_sys::qpdf_is_linearized(self.inner()) != 0 }
+        unsafe { qpdf_sys::qpdf_rs_is_linearized(self.inner()) != 0 }
     }
 
     /// Return true if PDF is encrypted
@@ -267,12 +310,13 @@ impl QPdf {
         })
     }
 
-    /// Add a page object to PDF before or after a specified `ref_page`. A page may belong to another PDF.
+    /// Add a page object to PDF before or after a specified `ref_page`. The new page may belong to another PDF.
     pub fn add_page_at<N, R>(self: &QPdf, new_page: N, before: bool, ref_page: R) -> Result<()>
     where
         N: AsRef<QPdfObject>,
         R: AsRef<QPdfObject>,
     {
+        self.check_owner(ref_page.as_ref())?;
         if new_page.as_ref().owner.inner() != self.inner() {
             self.foreign.borrow_mut().insert(new_page.as_ref().owner.clone());
         }
@@ -289,6 +333,7 @@ impl QPdf {
 
     /// Get number of page objects in the PDF.
     pub fn get_num_pages(self: &QPdf) -> Result<u32> {
+        self.clear_error();
         unsafe {
             let n = qpdf_sys::qpdf_get_num_pages(self.inner());
             self.last_error_or_then(|| n as _)
@@ -297,6 +342,7 @@ impl QPdf {
 
     /// Get a page object from the PDF with a given zero-based index
     pub fn get_page(self: &QPdf, zero_based_index: u32) -> Option<QPdfDictionary> {
+        self.clear_error();
         unsafe {
             let oh = qpdf_sys::qpdf_get_page_n(self.inner(), zero_based_index as _);
             self.last_error_or_then(|| ()).ok()?;
@@ -315,12 +361,13 @@ impl QPdf {
 
     /// Remove page object from the PDF.
     pub fn remove_page<P: AsRef<QPdfObject>>(self: &QPdf, page: P) -> Result<()> {
-        self.foreign.borrow_mut().remove(&page.as_ref().owner);
+        self.check_owner(page.as_ref())?;
         self.wrap_ffi_call(|| unsafe { qpdf_sys::qpdf_remove_page(self.inner(), page.as_ref().inner) })
     }
 
     /// Parse textual representation of PDF object.
     pub fn parse_object(self: &QPdf, object: &str) -> Result<QPdfObject> {
+        self.clear_error();
         unsafe {
             let s = CString::new(object)?;
             let oh = qpdf_sys::qpdf_oh_parse(self.inner(), s.as_ptr());
@@ -330,6 +377,7 @@ impl QPdf {
 
     /// Get trailer object.
     pub fn get_trailer(self: &QPdf) -> Option<QPdfDictionary> {
+        self.clear_error();
         let oh = unsafe { qpdf_sys::qpdf_get_trailer(self.inner()) };
         self.last_error_or_then(|| ()).ok()?;
         let obj = QPdfObject::new(self.clone(), oh);
@@ -342,6 +390,7 @@ impl QPdf {
 
     /// Get root object.
     pub fn get_root(self: &QPdf) -> Option<QPdfDictionary> {
+        self.clear_error();
         let oh = unsafe { qpdf_sys::qpdf_get_root(self.inner()) };
         self.last_error_or_then(|| ()).ok()?;
         let obj = QPdfObject::new(self.clone(), oh);
@@ -354,6 +403,7 @@ impl QPdf {
 
     /// Find indirect object by object id and generation
     pub fn get_object_by_id(self: &QPdf, obj_id: u32, generation: u32) -> Option<QPdfObject> {
+        self.clear_error();
         let oh = unsafe { qpdf_sys::qpdf_get_object_by_id(self.inner(), obj_id as _, generation as _) };
         self.last_error_or_then(|| ()).ok()?;
         let obj = QPdfObject::new(self.clone(), oh);
@@ -366,6 +416,7 @@ impl QPdf {
 
     /// Replace indirect object by object id and generation
     pub fn replace_object<O: AsRef<QPdfObject>>(self: &QPdf, obj_id: u32, generation: u32, object: O) -> Result<()> {
+        self.check_owner(object.as_ref())?;
         self.wrap_ffi_call(|| unsafe {
             qpdf_sys::qpdf_replace_object(self.inner(), obj_id as _, generation as _, object.as_ref().inner)
         })
@@ -410,7 +461,8 @@ impl QPdf {
         QPdfObject::new(self.clone(), oh).into()
     }
 
-    /// Create an array object from the iterator
+    /// Create an array object from the iterator.
+    /// Panics if an item belongs to a different `QPdf`.
     pub fn new_array_from<I>(self: &QPdf, iter: I) -> QPdfArray
     where
         I: IntoIterator<Item = QPdfObject>,
@@ -464,7 +516,8 @@ impl QPdf {
         QPdfDictionary::new(QPdfObject::new(self.clone(), oh))
     }
 
-    /// Create a dictionary object from the iterator
+    /// Create a dictionary object from the iterator.
+    /// Panics if a value belongs to a different `QPdf`.
     pub fn new_dictionary_from<I, S, O>(self: &QPdf, iter: I) -> QPdfDictionary
     where
         I: IntoIterator<Item = (S, O)>,
@@ -488,6 +541,7 @@ impl QPdf {
     }
 
     /// Create a stream object with specified dictionary and contents. The filter and params are not set.
+    /// Panics if a dictionary value belongs to a different `QPdf`.
     pub fn new_stream_with_dictionary<I, S, O, T>(self: &QPdf, iter: I, data: T) -> QPdfStream
     where
         I: IntoIterator<Item = (S, O)>,
@@ -516,5 +570,28 @@ impl QPdf {
     /// Return true if PDF has warnings
     pub fn more_warnings(self: &QPdf) -> bool {
         unsafe { qpdf_sys::qpdf_more_warnings(self.inner()) != 0 }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_remove_page_keeps_foreign_owner() {
+        let sink = QPdf::empty();
+        let source = QPdf::read_from_memory(std::fs::read("tests/data/test.pdf").unwrap()).unwrap();
+        let page = source.get_page(0).unwrap();
+        sink.add_page(&page, false).unwrap();
+
+        // the page handle belongs to the source and not to the sink
+        assert!(sink.remove_page(&page).is_err());
+
+        // the sink still refers to the stream data in the source buffer
+        assert!(sink.foreign.borrow().contains(&source));
+
+        drop(page);
+        drop(source);
+        sink.writer().write_to_memory().unwrap();
     }
 }

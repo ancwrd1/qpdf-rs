@@ -1,6 +1,6 @@
 use std::{ffi::CString, path::Path, slice};
 
-use crate::{ObjectStreamMode, QPdf, Result, StreamDataMode, StreamDecodeLevel};
+use crate::{ObjectStreamMode, QPdf, Result, StreamDataMode, StreamDecodeLevel, path_to_cstring};
 
 /// Print permissions
 #[derive(Debug, Default, Clone, Copy, Eq, PartialEq, PartialOrd)]
@@ -290,7 +290,7 @@ impl QPdfWriter {
     where
         P: AsRef<Path>,
     {
-        let filename = CString::new(path.as_ref().to_string_lossy().as_ref())?;
+        let filename = path_to_cstring(path.as_ref())?;
 
         let inner = self.owner.inner();
 

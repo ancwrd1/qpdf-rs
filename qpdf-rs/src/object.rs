@@ -225,13 +225,17 @@ impl Clone for QPdfObject {
 
 impl PartialEq for QPdfObject {
     fn eq(&self, other: &Self) -> bool {
-        self.inner == other.inner
+        self.owner == other.owner && self.inner == other.inner
     }
 }
 
 impl PartialOrd for QPdfObject {
     fn partial_cmp(&self, other: &Self) -> Option<Ordering> {
-        self.inner.partial_cmp(&other.inner)
+        if self.owner == other.owner {
+            self.inner.partial_cmp(&other.inner)
+        } else {
+            None
+        }
     }
 }
 
